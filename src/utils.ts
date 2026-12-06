@@ -100,3 +100,11 @@ export function getUsageModelViewFromValue(v: unknown): 'byModel' | 'lastDay' {
     .replace(/[\s_-]/g, '')
   return s === 'lastday' ? 'lastDay' : 'byModel'
 }
+
+export function shouldRefreshOnEvent(type: unknown): boolean {
+  return (
+    type === 'session.execution.succeeded' ||
+    type === 'session.execution.failed' ||
+    type === 'session.idle'
+  )
+}

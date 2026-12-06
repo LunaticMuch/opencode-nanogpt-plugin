@@ -11,6 +11,7 @@ import {
   getUsagePeriodFromValue,
   money,
   quotaLine,
+  shouldRefreshOnEvent,
   stripJsonComments,
   topModels as topModelsUtil,
 } from './utils'
@@ -65,12 +66,23 @@ function getApiKey(): string | undefined {
   return undefined
 }
 
+type PluginContext = {
+  theme?: { text?: { base?: string; muted?: string; error?: string; faint?: string } }
+  ui?: {
+    toast?: { show?: (opts: { message: string; variant?: string; duration?: number }) => void }
+    slot?: (opts: { append: string; render: () => unknown }) => void
+  }
+  data?: { listen?: (cb: (event: { details?: { type?: string } }) => void) => (() => void) | void }
+  keymap?: { layer?: (cb: () => unknown) => void }
+}
+
 export default Plugin.define({
   id: 'opencode-nanogpt-usage-tui',
   setup(context: any) {
-    const theme = context.theme
+    const ctx = context as PluginContext
+    const theme = ctx.theme
     try {
-      context.ui.toast.show({
+      ctx.ui?.toast?.show?.({
         message: 'NanoGPT usage plugin loaded',
         variant: 'info',
         duration: 2000,
@@ -196,60 +208,79 @@ export default Plugin.define({
       }
     }
 
-    const Panel = () => (
+    const Panel = () => {
+      const usageData = usage()
+      const usagePeriod = getUsagePeriod()
+      const modelView = getUsageModelView()
+      const models = usageData ? topModels(usageData, modelView) : []
+
+      return (
       <box flexDirection="column" padding={0} gap={0}>
         <text fg={theme?.text?.base}>NanoGPT Usage</text>
         {balance() && <text>Balance: {money(balance().usd_balance)}</text>}
         {error() && <text fg={theme?.text?.error ?? '#ff5555'}>{error()}</text>}
-        {usage() ? (
-          <box flexDirection="column">
+        {_loading() && !usageData && !error() && <text fg={theme?.text?.muted}>Loading usage...</text>}
+
+        {usageData && (
+          <>
             <text fg={theme?.text?.muted}>
-              {usage().from} → {usage().to} ({usage().totals?.requests ?? 0} req)
+              {usagePeriod === 'monthToDate' ? 'Month to date' : 'Last 30 days'}:{' '}
+              {usageData.from} → {usageData.to}
             </text>
             <text>
-              Net {money(usage().totals?.netCostUsd)} / gross {money(usage().totals?.costUsd)}
+              Requests: {fmt(usageData.totals?.requests)} Net: {money(usageData.totals?.netCostUsd)}{' '}
+              Gross: {money(usageData.totals?.grossCostUsd)}
             </text>
             <text>
-              Tokens {fmt(usage().totals?.totalTokens)} (in {fmt(usage().totals?.inputTokens)}, out{' '}
-              {fmt(usage().totals?.outputTokens)})
+              Tokens in: {fmt(usageData.totals?.inputTokens)} out:{' '}
+              {fmt(usageData.totals?.outputTokens)}
             </text>
-            {topModels(usage(), getUsageModelView()).length > 0 && (
-              <box flexDirection="column">
-                <text fg={theme?.text?.muted}>Top models:</text>
-                <For each={topModels(usage(), getUsageModelView())}>
-                  {(m: any) => (
-                    <text>
-                      {'• '}
-                      {m.model}: {m.requests} {money(m.netCostUsd)}
-                    </text>
-                  )}
-                </For>
-              </box>
+            <text fg={theme?.text?.muted}>
+              Models ({modelView === 'lastDay' ? `last day ${usageData.to}` : 'range'}):
+            </text>
+            <For each={models}>
+              {(r: any) => (
+                <text>
+                  - {r.model}: {fmt(r.requests)} req, {money(r.netCostUsd)}
+                </text>
+              )}
+            </For>
+          </>
+        )}
+
+        {sub() && (
+          <>
+            <text fg={theme?.text?.muted}>Subscription</text>
+            <text>
+              State: {sub().state ?? sub().active?.state ?? 'n/a'} Active:{' '}
+              {String(sub().active?.active ?? 'n/a')}
+            </text>
+            {sub().active?.daily && (
+              <text>Daily: {bar(sub().active.daily.percentUsed)} {quotaLine(sub().active.daily)}</text>
             )}
-          </box>
-        ) : null}
-        {sub() ? (
-          <box flexDirection="column">
-            <text fg={theme?.text?.muted}>
-              Subscription: {sub().state} {sub().active ? '(active)' : ''}
-            </text>
-            <text>Quota: {bar(sub().weeklyInputTokens?.percentUsed)}</text>
-            <text>{quotaLine(sub().weeklyInputTokens)}</text>
+            {sub().active?.weekly && (
+              <text>Weekly: {bar(sub().active.weekly.percentUsed)} {quotaLine(sub().active.weekly)}</text>
+            )}
+            {sub().active?.monthly && (
+              <text>Monthly: {bar(sub().active.monthly.percentUsed)} {quotaLine(sub().active.monthly)}</text>
+            )}
             {sub().period?.currentPeriodEnd && (
-              <text>Period ends {new Date(sub().period.currentPeriodEnd).toLocaleString()}</text>
+              <text fg={theme?.text?.muted}>Period end: {sub().period.currentPeriodEnd}</text>
             )}
-          </box>
-        ) : null}
+          </>
+        )}
+
         {lastRefresh() && (
           <text fg={theme?.text?.faint ?? theme?.text?.muted}>
             Updated {new Date(lastRefresh()!).toLocaleTimeString()}
           </text>
         )}
       </box>
-    )
+      )
+    }
 
     try {
-      const ui = context?.ui
+      const ui = ctx.ui
       if (typeof ui?.slot === 'function') {
         ui.slot({ append: 'sidebar.content', render: () => <Panel /> })
       }
@@ -259,16 +290,13 @@ export default Plugin.define({
 
     let stopEvents: (() => void) | undefined
     try {
-      if (context.data?.listen && typeof context.data.listen === 'function') {
-        stopEvents = context.data.listen(({ details }: any) => {
-          if (
-            details?.type === 'session.execution.succeeded' ||
-            details?.type === 'session.execution.failed' ||
-            details?.type === 'session.idle'
-          ) {
-            void refresh()
-          }
-        })
+      if (ctx.data?.listen && typeof ctx.data.listen === 'function') {
+        stopEvents =
+          ctx.data.listen(({ details }) => {
+            if (shouldRefreshOnEvent(details?.type)) {
+              void refresh()
+            }
+          }) ?? undefined
       }
     } catch {
       /* ignore */
@@ -278,8 +306,8 @@ export default Plugin.define({
     const timer = setInterval(() => void refresh(), REFRESH_MS)
 
     try {
-      if (context.keymap?.layer && typeof context.keymap.layer === 'function') {
-        context.keymap.layer(() => ({
+      if (ctx.keymap?.layer && typeof ctx.keymap.layer === 'function') {
+        ctx.keymap.layer(() => ({
           mode: 'global',
           commands: [
             {

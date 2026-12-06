@@ -7,6 +7,7 @@ import {
   getUsagePeriodFromValue,
   money,
   quotaLine,
+  shouldRefreshOnEvent,
   stripJsonComments,
   topModels,
   usageDateRange,
@@ -150,5 +151,19 @@ describe('getUsageModelViewFromValue', () => {
   })
   it('returns byModel otherwise', () => {
     expect(getUsageModelViewFromValue('by_model')).toBe('byModel')
+  })
+})
+
+describe('shouldRefreshOnEvent', () => {
+  it('refreshes on session completion/failure/idle events', () => {
+    expect(shouldRefreshOnEvent('session.execution.succeeded')).toBe(true)
+    expect(shouldRefreshOnEvent('session.execution.failed')).toBe(true)
+    expect(shouldRefreshOnEvent('session.idle')).toBe(true)
+  })
+
+  it('ignores unrelated events', () => {
+    expect(shouldRefreshOnEvent('session.updated')).toBe(false)
+    expect(shouldRefreshOnEvent('message.updated')).toBe(false)
+    expect(shouldRefreshOnEvent(undefined)).toBe(false)
   })
 })

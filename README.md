@@ -8,7 +8,7 @@ An [OpenCode v2](https://github.com/sst/opencode) TUI plugin that adds a NanoGPT
 - **Usage overview** — Requests, net/gross cost, and token breakdown for the selected period.
 - **Top models** — Quick view of your most-used models (configurable to show today's activity).
 - **Subscription quota** — Visual progress bar and quota details if you're on a NanoGPT subscription.
-- **Auto-refresh** — Updates every 60s, and also refreshes when sessions complete/fail.
+- **Auto-refresh** — Updates every 60s, and also refreshes when sessions complete/fail or go idle.
 - **Manual refresh** — Use the Command Palette: `Refresh NanoGPT usage`.
 
 ## Screenshots
