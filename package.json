@@ -61,6 +61,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.6",
     "@vitest/coverage-v8": "^5.0.5",
+    "esbuild-plugin-solid": "^0.6.0",
     "eslint": "^10.14.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-solid": "^0.18.1",
