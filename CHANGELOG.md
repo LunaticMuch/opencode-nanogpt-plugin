@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.10](https://github.com/LunaticMuch/opencode-nanogpt-plugin/compare/v1.1.9...v1.1.10) (2026-12-06)
+
+
+### Miscellaneous Chores
+
+* harden CI and clean up TUI refresh logic ([#16](https://github.com/LunaticMuch/opencode-nanogpt-plugin/issues/16)) ([227efd9](https://github.com/LunaticMuch/opencode-nanogpt-plugin/commit/227efd92c7cb5a034f6005ef3a60d5cfb46f95af))
+
 ## [1.1.9](https://github.com/LunaticMuch/opencode-nanogpt-plugin/compare/v1.1.8...v1.1.9) (2026-12-06)
 
 
