@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.9](https://github.com/LunaticMuch/opencode-nanogpt-plugin/compare/v1.1.8...v1.1.9) (2026-12-06)
+
+
+### Bug Fixes
+
+* restore live TUI refresh during session ([#14](https://github.com/LunaticMuch/opencode-nanogpt-plugin/issues/14)) ([641f5a8](https://github.com/LunaticMuch/opencode-nanogpt-plugin/commit/641f5a8c46f4c9644c0013c743a7945aecb033b0))
+
+
+### Miscellaneous Chores
+
+* **deps:** bump esbuild and tsup ([#2](https://github.com/LunaticMuch/opencode-nanogpt-plugin/issues/2)) ([256686e](https://github.com/LunaticMuch/opencode-nanogpt-plugin/commit/256686e72b7e5c756f5497e7885b30581b9f9596))
+* snippets ([5dcccb9](https://github.com/LunaticMuch/opencode-nanogpt-plugin/commit/5dcccb933706e03b337a5fe279a9b65fc9ddb9c8))
+
 ## [1.1.8](https://github.com/LunaticMuch/opencode-nanogpt-plugin/compare/v1.1.7...v1.1.8) (2026-11-05)
 
 
