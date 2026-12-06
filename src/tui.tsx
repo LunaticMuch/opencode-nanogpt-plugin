@@ -156,20 +156,24 @@ export default Plugin.define({
       }
     }
 
+    let refreshInFlight = false
     async function refresh() {
-      if (!apiKey()) setApiKey(getApiKey())
-      if (!apiKey()) {
-        setError('No NanoGPT API key found')
-        setLoading(false)
-        return
-      }
-      setLoading(true)
-      setError(null)
+      if (refreshInFlight) return
+      refreshInFlight = true
       try {
+        if (!apiKey()) setApiKey(getApiKey())
+        if (!apiKey()) {
+          setError('No NanoGPT API key found')
+          setLoading(false)
+          return
+        }
+        setLoading(true)
+        setError(null)
+        const key = apiKey()!
         const [u, s, b] = await Promise.all([
-          fetchJson(buildUsageUrl(), apiKey()!),
-          fetchSubscription(apiKey()!),
-          fetchBalance(apiKey()!),
+          fetchJson(buildUsageUrl(), key),
+          fetchSubscription(key),
+          fetchBalance(key),
         ])
         setUsage(u)
         setSub(s)
@@ -188,6 +192,7 @@ export default Plugin.define({
         }
       } finally {
         setLoading(false)
+        refreshInFlight = false
       }
     }
 
@@ -258,7 +263,8 @@ export default Plugin.define({
         stopEvents = context.data.listen(({ details }: any) => {
           if (
             details?.type === 'session.execution.succeeded' ||
-            details?.type === 'session.execution.failed'
+            details?.type === 'session.execution.failed' ||
+            details?.type === 'session.idle'
           ) {
             void refresh()
           }

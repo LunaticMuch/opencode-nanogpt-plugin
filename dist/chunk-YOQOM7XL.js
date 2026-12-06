@@ -1,4 +1,12 @@
 // src/tui.tsx
+import { createComponent as _$createComponent } from "@opentui/solid";
+import { effect as _$effect } from "@opentui/solid";
+import { insert as _$insert } from "@opentui/solid";
+import { memo as _$memo } from "@opentui/solid";
+import { createTextNode as _$createTextNode } from "@opentui/solid";
+import { insertNode as _$insertNode } from "@opentui/solid";
+import { setProp as _$setProp } from "@opentui/solid";
+import { createElement as _$createElement } from "@opentui/solid";
 import { Plugin } from "@opencode/plugin/tui";
 import { readFileSync } from "fs";
 import { homedir } from "os";
@@ -80,7 +88,6 @@ function getUsageModelViewFromValue(v) {
 }
 
 // src/tui.tsx
-import { jsx, jsxs } from "@opentui/solid/jsx-runtime";
 var SUB_URL = "https://api.nano-gpt.com/api/subscription/v1/usage";
 var BALANCE_URL = "https://api.nano-gpt.com/api/check-balance";
 var REFRESH_MS = 6e4;
@@ -150,7 +157,22 @@ var tui_default = Plugin.define({
       const [error2, setError2] = createSignal(null);
       const [_loading2, setLoading2] = createSignal(true);
       const [lastRefresh2, setLastRefresh2] = createSignal(null);
-      return { apiKey: apiKey2, setApiKey: setApiKey2, usage: usage2, setUsage: setUsage2, sub: sub2, setSub: setSub2, balance: balance2, setBalance: setBalance2, error: error2, setError: setError2, _loading: _loading2, setLoading: setLoading2, lastRefresh: lastRefresh2, setLastRefresh: setLastRefresh2 };
+      return {
+        apiKey: apiKey2,
+        setApiKey: setApiKey2,
+        usage: usage2,
+        setUsage: setUsage2,
+        sub: sub2,
+        setSub: setSub2,
+        balance: balance2,
+        setBalance: setBalance2,
+        error: error2,
+        setError: setError2,
+        _loading: _loading2,
+        setLoading: setLoading2,
+        lastRefresh: lastRefresh2,
+        setLastRefresh: setLastRefresh2
+      };
     });
     const [apiKey, setApiKey] = [root.apiKey, root.setApiKey];
     const [usage, setUsage] = [root.usage, root.setUsage];
@@ -164,7 +186,9 @@ var tui_default = Plugin.define({
       const timer2 = setTimeout(() => controller.abort(), 15e3);
       try {
         const res = await fetch(url, {
-          headers: { Authorization: `Bearer ${key}` },
+          headers: {
+            Authorization: `Bearer ${key}`
+          },
           signal: controller.signal
         });
         if (!res.ok) {
@@ -187,7 +211,10 @@ var tui_default = Plugin.define({
       try {
         const res = await fetch(BALANCE_URL, {
           method: "POST",
-          headers: { Authorization: `Bearer ${key}`, "x-api-key": key },
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "x-api-key": key
+          },
           signal: controller.signal
         });
         if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
@@ -201,7 +228,9 @@ var tui_default = Plugin.define({
       const timer2 = setTimeout(() => controller.abort(), 15e3);
       try {
         const res = await fetch(SUB_URL, {
-          headers: { Authorization: `Bearer ${key}` },
+          headers: {
+            Authorization: `Bearer ${key}`
+          },
           signal: controller.signal
         });
         if (!res.ok) return null;
@@ -212,21 +241,21 @@ var tui_default = Plugin.define({
         clearTimeout(timer2);
       }
     }
+    let refreshInFlight = false;
     async function refresh() {
-      if (!apiKey()) setApiKey(getApiKey());
-      if (!apiKey()) {
-        setError("No NanoGPT API key found");
-        setLoading(false);
-        return;
-      }
-      setLoading(true);
-      setError(null);
+      if (refreshInFlight) return;
+      refreshInFlight = true;
       try {
-        const [u, s, b] = await Promise.all([
-          fetchJson(buildUsageUrl2(), apiKey()),
-          fetchSubscription(apiKey()),
-          fetchBalance(apiKey())
-        ]);
+        if (!apiKey()) setApiKey(getApiKey());
+        if (!apiKey()) {
+          setError("No NanoGPT API key found");
+          setLoading(false);
+          return;
+        }
+        setLoading(true);
+        setError(null);
+        const key = apiKey();
+        const [u, s, b] = await Promise.all([fetchJson(buildUsageUrl2(), key), fetchSubscription(key), fetchBalance(key)]);
         setUsage(u);
         setSub(s);
         setBalance(b);
@@ -243,86 +272,147 @@ var tui_default = Plugin.define({
         }
       } finally {
         setLoading(false);
+        refreshInFlight = false;
       }
     }
-    const Panel = () => /* @__PURE__ */ jsxs("box", { flexDirection: "column", padding: 0, gap: 0, children: [
-      /* @__PURE__ */ jsx("text", { fg: theme?.text?.base, children: "NanoGPT Usage" }),
-      balance() && /* @__PURE__ */ jsxs("text", { children: [
-        "Balance: ",
-        money(balance().usd_balance)
-      ] }),
-      error() && /* @__PURE__ */ jsx("text", { fg: theme?.text?.error ?? "#ff5555", children: error() }),
-      usage() ? /* @__PURE__ */ jsxs("box", { flexDirection: "column", children: [
-        /* @__PURE__ */ jsxs("text", { fg: theme?.text?.muted, children: [
-          usage().from,
-          " \u2192 ",
-          usage().to,
-          " (",
-          usage().totals?.requests ?? 0,
-          " req)"
-        ] }),
-        /* @__PURE__ */ jsxs("text", { children: [
-          "Net ",
-          money(usage().totals?.netCostUsd),
-          " / gross ",
-          money(usage().totals?.costUsd)
-        ] }),
-        /* @__PURE__ */ jsxs("text", { children: [
-          "Tokens ",
-          fmt(usage().totals?.totalTokens),
-          " (in ",
-          fmt(usage().totals?.inputTokens),
-          ", out",
-          " ",
-          fmt(usage().totals?.outputTokens),
-          ")"
-        ] }),
-        topModels2(usage(), getUsageModelView()).length > 0 && /* @__PURE__ */ jsxs("box", { flexDirection: "column", children: [
-          /* @__PURE__ */ jsx("text", { fg: theme?.text?.muted, children: "Top models:" }),
-          /* @__PURE__ */ jsx(For, { each: topModels2(usage(), getUsageModelView()), children: (m) => /* @__PURE__ */ jsxs("text", { children: [
-            "\u2022 ",
-            m.model,
-            ": ",
-            m.requests,
-            " ",
-            money(m.netCostUsd)
-          ] }) })
-        ] })
-      ] }) : null,
-      sub() ? /* @__PURE__ */ jsxs("box", { flexDirection: "column", children: [
-        /* @__PURE__ */ jsxs("text", { fg: theme?.text?.muted, children: [
-          "Subscription: ",
-          sub().state,
-          " ",
-          sub().active ? "(active)" : ""
-        ] }),
-        /* @__PURE__ */ jsxs("text", { children: [
-          "Quota: ",
-          bar(sub().weeklyInputTokens?.percentUsed)
-        ] }),
-        /* @__PURE__ */ jsx("text", { children: quotaLine(sub().weeklyInputTokens) }),
-        sub().period?.currentPeriodEnd && /* @__PURE__ */ jsxs("text", { children: [
-          "Period ends ",
-          new Date(sub().period.currentPeriodEnd).toLocaleString()
-        ] })
-      ] }) : null,
-      lastRefresh() && /* @__PURE__ */ jsxs("text", { fg: theme?.text?.faint ?? theme?.text?.muted, children: [
-        "Updated ",
-        new Date(lastRefresh()).toLocaleTimeString()
-      ] })
-    ] });
+    const Panel = () => (() => {
+      var _el$ = _$createElement("box"), _el$2 = _$createElement("text");
+      _$insertNode(_el$, _el$2);
+      _$setProp(_el$, "flexDirection", "column");
+      _$setProp(_el$, "padding", 0);
+      _$setProp(_el$, "gap", 0);
+      _$insertNode(_el$2, _$createTextNode(`NanoGPT Usage`));
+      _$insert(_el$, (() => {
+        var _c$ = _$memo(() => !!balance());
+        return () => _c$() && (() => {
+          var _el$4 = _$createElement("text"), _el$5 = _$createTextNode(`Balance: `);
+          _$insertNode(_el$4, _el$5);
+          _$insert(_el$4, () => money(balance().usd_balance), null);
+          return _el$4;
+        })();
+      })(), null);
+      _$insert(_el$, (() => {
+        var _c$2 = _$memo(() => !!error());
+        return () => _c$2() && (() => {
+          var _el$6 = _$createElement("text");
+          _$insert(_el$6, error);
+          _$effect((_$p) => _$setProp(_el$6, "fg", theme?.text?.error ?? "#ff5555", _$p));
+          return _el$6;
+        })();
+      })(), null);
+      _$insert(_el$, (() => {
+        var _c$3 = _$memo(() => !!usage());
+        return () => _c$3() ? (() => {
+          var _el$7 = _$createElement("box"), _el$8 = _$createElement("text"), _el$9 = _$createTextNode(` \u2192 `), _el$0 = _$createTextNode(` (`), _el$1 = _$createTextNode(` req)`), _el$10 = _$createElement("text"), _el$11 = _$createTextNode(`Net `), _el$12 = _$createTextNode(` / gross `), _el$13 = _$createElement("text"), _el$14 = _$createTextNode(`Tokens `), _el$15 = _$createTextNode(` (in `), _el$16 = _$createTextNode(`, out `), _el$18 = _$createTextNode(`)`);
+          _$insertNode(_el$7, _el$8);
+          _$insertNode(_el$7, _el$10);
+          _$insertNode(_el$7, _el$13);
+          _$setProp(_el$7, "flexDirection", "column");
+          _$insertNode(_el$8, _el$9);
+          _$insertNode(_el$8, _el$0);
+          _$insertNode(_el$8, _el$1);
+          _$insert(_el$8, () => usage().from, _el$9);
+          _$insert(_el$8, () => usage().to, _el$0);
+          _$insert(_el$8, () => usage().totals?.requests ?? 0, _el$1);
+          _$insertNode(_el$10, _el$11);
+          _$insertNode(_el$10, _el$12);
+          _$insert(_el$10, () => money(usage().totals?.netCostUsd), _el$12);
+          _$insert(_el$10, () => money(usage().totals?.costUsd), null);
+          _$insertNode(_el$13, _el$14);
+          _$insertNode(_el$13, _el$15);
+          _$insertNode(_el$13, _el$16);
+          _$insertNode(_el$13, _el$18);
+          _$insert(_el$13, () => fmt(usage().totals?.totalTokens), _el$15);
+          _$insert(_el$13, () => fmt(usage().totals?.inputTokens), _el$16);
+          _$insert(_el$13, () => fmt(usage().totals?.outputTokens), _el$18);
+          _$insert(_el$7, (() => {
+            var _c$6 = _$memo(() => topModels2(usage(), getUsageModelView()).length > 0);
+            return () => _c$6() && (() => {
+              var _el$19 = _$createElement("box"), _el$20 = _$createElement("text");
+              _$insertNode(_el$19, _el$20);
+              _$setProp(_el$19, "flexDirection", "column");
+              _$insertNode(_el$20, _$createTextNode(`Top models:`));
+              _$insert(_el$19, _$createComponent(For, {
+                get each() {
+                  return topModels2(usage(), getUsageModelView());
+                },
+                children: (m) => (() => {
+                  var _el$22 = _$createElement("text"), _el$23 = _$createTextNode(`\u2022 `), _el$24 = _$createTextNode(`: `), _el$25 = _$createTextNode(` `);
+                  _$insertNode(_el$22, _el$23);
+                  _$insertNode(_el$22, _el$24);
+                  _$insertNode(_el$22, _el$25);
+                  _$insert(_el$22, () => m.model, _el$24);
+                  _$insert(_el$22, () => m.requests, _el$25);
+                  _$insert(_el$22, () => money(m.netCostUsd), null);
+                  return _el$22;
+                })()
+              }), null);
+              _$effect((_$p) => _$setProp(_el$20, "fg", theme?.text?.muted, _$p));
+              return _el$19;
+            })();
+          })(), null);
+          _$effect((_$p) => _$setProp(_el$8, "fg", theme?.text?.muted, _$p));
+          return _el$7;
+        })() : null;
+      })(), null);
+      _$insert(_el$, (() => {
+        var _c$4 = _$memo(() => !!sub());
+        return () => _c$4() ? (() => {
+          var _el$26 = _$createElement("box"), _el$27 = _$createElement("text"), _el$28 = _$createTextNode(`Subscription: `), _el$29 = _$createTextNode(` `), _el$30 = _$createElement("text"), _el$31 = _$createTextNode(`Quota: `), _el$32 = _$createElement("text");
+          _$insertNode(_el$26, _el$27);
+          _$insertNode(_el$26, _el$30);
+          _$insertNode(_el$26, _el$32);
+          _$setProp(_el$26, "flexDirection", "column");
+          _$insertNode(_el$27, _el$28);
+          _$insertNode(_el$27, _el$29);
+          _$insert(_el$27, () => sub().state, _el$29);
+          _$insert(_el$27, () => sub().active ? "(active)" : "", null);
+          _$insertNode(_el$30, _el$31);
+          _$insert(_el$30, () => bar(sub().weeklyInputTokens?.percentUsed), null);
+          _$insert(_el$32, () => quotaLine(sub().weeklyInputTokens));
+          _$insert(_el$26, (() => {
+            var _c$7 = _$memo(() => !!sub().period?.currentPeriodEnd);
+            return () => _c$7() && (() => {
+              var _el$33 = _$createElement("text"), _el$34 = _$createTextNode(`Period ends `);
+              _$insertNode(_el$33, _el$34);
+              _$insert(_el$33, () => new Date(sub().period.currentPeriodEnd).toLocaleString(), null);
+              return _el$33;
+            })();
+          })(), null);
+          _$effect((_$p) => _$setProp(_el$27, "fg", theme?.text?.muted, _$p));
+          return _el$26;
+        })() : null;
+      })(), null);
+      _$insert(_el$, (() => {
+        var _c$5 = _$memo(() => !!lastRefresh());
+        return () => _c$5() && (() => {
+          var _el$35 = _$createElement("text"), _el$36 = _$createTextNode(`Updated `);
+          _$insertNode(_el$35, _el$36);
+          _$insert(_el$35, () => new Date(lastRefresh()).toLocaleTimeString(), null);
+          _$effect((_$p) => _$setProp(_el$35, "fg", theme?.text?.faint ?? theme?.text?.muted, _$p));
+          return _el$35;
+        })();
+      })(), null);
+      _$effect((_$p) => _$setProp(_el$2, "fg", theme?.text?.base, _$p));
+      return _el$;
+    })();
     try {
       const ui = context?.ui;
       if (typeof ui?.slot === "function") {
-        ui.slot({ append: "sidebar.content", render: () => /* @__PURE__ */ jsx(Panel, {}) });
+        ui.slot({
+          append: "sidebar.content",
+          render: () => _$createComponent(Panel, {})
+        });
       }
     } catch {
     }
     let stopEvents;
     try {
       if (context.data?.listen && typeof context.data.listen === "function") {
-        stopEvents = context.data.listen(({ details }) => {
-          if (details?.type === "session.execution.succeeded" || details?.type === "session.execution.failed") {
+        stopEvents = context.data.listen(({
+          details
+        }) => {
+          if (details?.type === "session.execution.succeeded" || details?.type === "session.execution.failed" || details?.type === "session.idle") {
             void refresh();
           }
         });
@@ -335,15 +425,13 @@ var tui_default = Plugin.define({
       if (context.keymap?.layer && typeof context.keymap.layer === "function") {
         context.keymap.layer(() => ({
           mode: "global",
-          commands: [
-            {
-              id: "nanogpt.usage.refresh",
-              title: "Refresh NanoGPT usage",
-              group: "NanoGPT",
-              palette: true,
-              run: () => void refresh()
-            }
-          ]
+          commands: [{
+            id: "nanogpt.usage.refresh",
+            title: "Refresh NanoGPT usage",
+            group: "NanoGPT",
+            palette: true,
+            run: () => void refresh()
+          }]
         }));
       }
     } catch {
