@@ -113,28 +113,28 @@ function loadConfig() {
   }
   return {};
 }
-function getConfigOption(key) {
+function getConfigOption(cfg, key) {
   const env = process.env[`NANOGPT_${key.replace(/([A-Z])/g, "_$1").toUpperCase()}`];
   if (env != null) return env;
-  const cfg = loadConfig();
-  return cfg?.provider?.nanogpt?.options?.[key] ?? cfg?.nanogpt?.[key];
+  const provider = cfg?.provider?.nanogpt?.options;
+  const top = cfg?.nanogpt;
+  return provider?.[key] ?? top?.[key];
 }
-function getUsagePeriod() {
-  return getUsagePeriodFromValue(getConfigOption("usagePeriod"));
+function getUsagePeriod(cfg) {
+  return getUsagePeriodFromValue(getConfigOption(cfg, "usagePeriod"));
 }
-function getUsageModelView() {
-  return getUsageModelViewFromValue(getConfigOption("usageModelView"));
+function getUsageModelView(cfg) {
+  return getUsageModelViewFromValue(getConfigOption(cfg, "usageModelView"));
 }
-function buildUsageUrl2() {
-  return buildUsageUrl(/* @__PURE__ */ new Date(), getUsagePeriod());
+function buildUsageUrl2(period) {
+  return buildUsageUrl(/* @__PURE__ */ new Date(), period);
 }
 function topModels2(data, view) {
   return topModels(data, view);
 }
-function getApiKey() {
+function getApiKey(cfg) {
   if (process.env.NANOGPT_API_KEY) return process.env.NANOGPT_API_KEY;
-  const parsed = loadConfig();
-  const key = parsed?.provider?.nanogpt?.options?.apiKey;
+  const key = cfg?.provider?.nanogpt?.options?.apiKey;
   if (typeof key === "string" && key) return key;
   return void 0;
 }
@@ -154,7 +154,10 @@ var tui_default = Plugin.define({
     let disposeSolid;
     const root = createRoot((dispose) => {
       disposeSolid = dispose;
-      const [apiKey2, setApiKey2] = createSignal(getApiKey());
+      const initialConfig = loadConfig();
+      const [apiKey2, setApiKey2] = createSignal(getApiKey(initialConfig));
+      const [usagePeriod2, setUsagePeriod2] = createSignal(getUsagePeriod(initialConfig));
+      const [usageModelView2, setUsageModelView2] = createSignal(getUsageModelView(initialConfig));
       const [usage2, setUsage2] = createSignal(null);
       const [sub2, setSub2] = createSignal(null);
       const [balance2, setBalance2] = createSignal(null);
@@ -164,6 +167,10 @@ var tui_default = Plugin.define({
       return {
         apiKey: apiKey2,
         setApiKey: setApiKey2,
+        usagePeriod: usagePeriod2,
+        setUsagePeriod: setUsagePeriod2,
+        usageModelView: usageModelView2,
+        setUsageModelView: setUsageModelView2,
         usage: usage2,
         setUsage: setUsage2,
         sub: sub2,
@@ -179,12 +186,21 @@ var tui_default = Plugin.define({
       };
     });
     const [apiKey, setApiKey] = [root.apiKey, root.setApiKey];
+    const [usagePeriod, setUsagePeriod] = [root.usagePeriod, root.setUsagePeriod];
+    const [usageModelView, setUsageModelView] = [root.usageModelView, root.setUsageModelView];
     const [usage, setUsage] = [root.usage, root.setUsage];
     const [sub, setSub] = [root.sub, root.setSub];
     const [balance, setBalance] = [root.balance, root.setBalance];
     const [error, setError] = [root.error, root.setError];
     const [_loading, setLoading] = [root._loading, root.setLoading];
     const [lastRefresh, setLastRefresh] = [root.lastRefresh, root.setLastRefresh];
+    function syncConfig() {
+      const cfg = loadConfig();
+      if (!apiKey()) setApiKey(getApiKey(cfg));
+      setUsagePeriod(getUsagePeriod(cfg));
+      setUsageModelView(getUsageModelView(cfg));
+      return cfg;
+    }
     async function fetchJson(url, key) {
       const controller = new AbortController();
       const timer2 = setTimeout(() => controller.abort(), 15e3);
@@ -250,25 +266,27 @@ var tui_default = Plugin.define({
       if (refreshInFlight) return;
       refreshInFlight = true;
       try {
-        if (!apiKey()) setApiKey(getApiKey());
-        if (!apiKey()) {
+        syncConfig();
+        const key = apiKey();
+        if (!key) {
           setError("No NanoGPT API key found");
           setLoading(false);
           return;
         }
         setLoading(true);
         setError(null);
-        const key = apiKey();
-        const [u, s, b] = await Promise.all([fetchJson(buildUsageUrl2(), key), fetchSubscription(key), fetchBalance(key)]);
+        const period = usagePeriod();
+        const [u, s, b] = await Promise.all([fetchJson(buildUsageUrl2(period), key), fetchSubscription(key), fetchBalance(key)]);
         setUsage(u);
         setSub(s);
         setBalance(b);
         setLastRefresh(Date.now());
       } catch (e) {
-        setError(String(e?.message ?? e));
+        const message = e instanceof Error ? e.message : String(e);
+        setError(message);
         try {
-          context.ui.toast.show({
-            message: "NanoGPT usage error: " + String(e?.message ?? e),
+          ctx.ui?.toast?.show?.({
+            message: "NanoGPT usage error: " + message,
             variant: "error",
             duration: 4e3
           });
@@ -281,9 +299,12 @@ var tui_default = Plugin.define({
     }
     const Panel = () => {
       const usageData = usage();
-      const usagePeriod = getUsagePeriod();
-      const modelView = getUsageModelView();
+      const period = usagePeriod();
+      const modelView = usageModelView();
       const models = usageData ? topModels2(usageData, modelView) : [];
+      const subData = sub();
+      const balanceData = balance();
+      const last = lastRefresh();
       return (() => {
         var _el$ = _$createElement("box"), _el$2 = _$createElement("text");
         _$insertNode(_el$, _el$2);
@@ -291,18 +312,15 @@ var tui_default = Plugin.define({
         _$setProp(_el$, "padding", 0);
         _$setProp(_el$, "gap", 0);
         _$insertNode(_el$2, _$createTextNode(`NanoGPT Usage`));
-        _$insert(_el$, (() => {
-          var _c$ = _$memo(() => !!balance());
-          return () => _c$() && (() => {
-            var _el$4 = _$createElement("text"), _el$5 = _$createTextNode(`Balance: `);
-            _$insertNode(_el$4, _el$5);
-            _$insert(_el$4, () => money(balance().usd_balance), null);
-            return _el$4;
-          })();
+        _$insert(_el$, balanceData && (() => {
+          var _el$4 = _$createElement("text"), _el$5 = _$createTextNode(`Balance: `);
+          _$insertNode(_el$4, _el$5);
+          _$insert(_el$4, () => money(balanceData.usd_balance), null);
+          return _el$4;
         })(), null);
         _$insert(_el$, (() => {
-          var _c$2 = _$memo(() => !!error());
-          return () => _c$2() && (() => {
+          var _c$ = _$memo(() => !!error());
+          return () => _c$() && (() => {
             var _el$6 = _$createElement("text");
             _$insert(_el$6, error);
             _$effect((_$p) => _$setProp(_el$6, "fg", theme?.text?.error ?? "#ff5555", _$p));
@@ -310,8 +328,8 @@ var tui_default = Plugin.define({
           })();
         })(), null);
         _$insert(_el$, (() => {
-          var _c$3 = _$memo(() => !!(_loading() && !usageData && !error()));
-          return () => _c$3() && (() => {
+          var _c$2 = _$memo(() => !!(_loading() && !usageData && !error()));
+          return () => _c$2() && (() => {
             var _el$7 = _$createElement("text");
             _$insertNode(_el$7, _$createTextNode(`Loading usage...`));
             _$effect((_$p) => _$setProp(_el$7, "fg", theme?.text?.muted, _$p));
@@ -322,7 +340,7 @@ var tui_default = Plugin.define({
           var _el$9 = _$createElement("text"), _el$0 = _$createTextNode(`: `), _el$10 = _$createTextNode(` \u2192 `);
           _$insertNode(_el$9, _el$0);
           _$insertNode(_el$9, _el$10);
-          _$insert(_el$9, usagePeriod === "monthToDate" ? "Month to date" : "Last 30 days", _el$0);
+          _$insert(_el$9, period === "monthToDate" ? "Month to date" : "Last 30 days", _el$0);
           _$insert(_el$9, () => usageData.from, _el$10);
           _$insert(_el$9, () => usageData.to, null);
           _$effect((_$p) => _$setProp(_el$9, "fg", theme?.text?.muted, _$p));
@@ -363,58 +381,52 @@ var tui_default = Plugin.define({
             return _el$23;
           })()
         })], null);
-        _$insert(_el$, (() => {
-          var _c$4 = _$memo(() => !!sub());
-          return () => _c$4() && [(() => {
-            var _el$27 = _$createElement("text");
-            _$insertNode(_el$27, _$createTextNode(`Subscription`));
-            _$effect((_$p) => _$setProp(_el$27, "fg", theme?.text?.muted, _$p));
-            return _el$27;
-          })(), (() => {
-            var _el$29 = _$createElement("text"), _el$30 = _$createTextNode(`State: `), _el$31 = _$createTextNode(` Active: `);
-            _$insertNode(_el$29, _el$30);
-            _$insertNode(_el$29, _el$31);
-            _$insert(_el$29, () => sub().state ?? sub().active?.state ?? "n/a", _el$31);
-            _$insert(_el$29, () => String(sub().active?.active ?? "n/a"), null);
-            return _el$29;
-          })(), _$memo(() => _$memo(() => !!sub().active?.daily)() && (() => {
-            var _el$33 = _$createElement("text"), _el$34 = _$createTextNode(`Daily: `), _el$35 = _$createTextNode(` `);
-            _$insertNode(_el$33, _el$34);
-            _$insertNode(_el$33, _el$35);
-            _$insert(_el$33, () => bar(sub().active.daily.percentUsed), _el$35);
-            _$insert(_el$33, () => quotaLine(sub().active.daily), null);
-            return _el$33;
-          })()), _$memo(() => _$memo(() => !!sub().active?.weekly)() && (() => {
-            var _el$36 = _$createElement("text"), _el$37 = _$createTextNode(`Weekly: `), _el$38 = _$createTextNode(` `);
-            _$insertNode(_el$36, _el$37);
-            _$insertNode(_el$36, _el$38);
-            _$insert(_el$36, () => bar(sub().active.weekly.percentUsed), _el$38);
-            _$insert(_el$36, () => quotaLine(sub().active.weekly), null);
-            return _el$36;
-          })()), _$memo(() => _$memo(() => !!sub().active?.monthly)() && (() => {
-            var _el$39 = _$createElement("text"), _el$40 = _$createTextNode(`Monthly: `), _el$41 = _$createTextNode(` `);
-            _$insertNode(_el$39, _el$40);
-            _$insertNode(_el$39, _el$41);
-            _$insert(_el$39, () => bar(sub().active.monthly.percentUsed), _el$41);
-            _$insert(_el$39, () => quotaLine(sub().active.monthly), null);
-            return _el$39;
-          })()), _$memo(() => _$memo(() => !!sub().period?.currentPeriodEnd)() && (() => {
-            var _el$42 = _$createElement("text"), _el$43 = _$createTextNode(`Period end: `);
-            _$insertNode(_el$42, _el$43);
-            _$insert(_el$42, () => sub().period.currentPeriodEnd, null);
-            _$effect((_$p) => _$setProp(_el$42, "fg", theme?.text?.muted, _$p));
-            return _el$42;
-          })())];
-        })(), null);
-        _$insert(_el$, (() => {
-          var _c$5 = _$memo(() => !!lastRefresh());
-          return () => _c$5() && (() => {
-            var _el$44 = _$createElement("text"), _el$45 = _$createTextNode(`Updated `);
-            _$insertNode(_el$44, _el$45);
-            _$insert(_el$44, () => new Date(lastRefresh()).toLocaleTimeString(), null);
-            _$effect((_$p) => _$setProp(_el$44, "fg", theme?.text?.faint ?? theme?.text?.muted, _$p));
-            return _el$44;
-          })();
+        _$insert(_el$, subData && [(() => {
+          var _el$27 = _$createElement("text");
+          _$insertNode(_el$27, _$createTextNode(`Subscription`));
+          _$effect((_$p) => _$setProp(_el$27, "fg", theme?.text?.muted, _$p));
+          return _el$27;
+        })(), (() => {
+          var _el$29 = _$createElement("text"), _el$30 = _$createTextNode(`State: `), _el$31 = _$createTextNode(` Active: `);
+          _$insertNode(_el$29, _el$30);
+          _$insertNode(_el$29, _el$31);
+          _$insert(_el$29, () => subData.state ?? subData.active?.state ?? "n/a", _el$31);
+          _$insert(_el$29, () => String(subData.active?.active ?? "n/a"), null);
+          return _el$29;
+        })(), _$memo(() => _$memo(() => !!subData.active?.daily)() && (() => {
+          var _el$33 = _$createElement("text"), _el$34 = _$createTextNode(`Daily: `), _el$35 = _$createTextNode(` `);
+          _$insertNode(_el$33, _el$34);
+          _$insertNode(_el$33, _el$35);
+          _$insert(_el$33, () => bar(subData.active.daily.percentUsed), _el$35);
+          _$insert(_el$33, () => quotaLine(subData.active.daily), null);
+          return _el$33;
+        })()), _$memo(() => _$memo(() => !!subData.active?.weekly)() && (() => {
+          var _el$36 = _$createElement("text"), _el$37 = _$createTextNode(`Weekly: `), _el$38 = _$createTextNode(` `);
+          _$insertNode(_el$36, _el$37);
+          _$insertNode(_el$36, _el$38);
+          _$insert(_el$36, () => bar(subData.active.weekly.percentUsed), _el$38);
+          _$insert(_el$36, () => quotaLine(subData.active.weekly), null);
+          return _el$36;
+        })()), _$memo(() => _$memo(() => !!subData.active?.monthly)() && (() => {
+          var _el$39 = _$createElement("text"), _el$40 = _$createTextNode(`Monthly: `), _el$41 = _$createTextNode(` `);
+          _$insertNode(_el$39, _el$40);
+          _$insertNode(_el$39, _el$41);
+          _$insert(_el$39, () => bar(subData.active.monthly.percentUsed), _el$41);
+          _$insert(_el$39, () => quotaLine(subData.active.monthly), null);
+          return _el$39;
+        })()), _$memo(() => _$memo(() => !!subData.period?.currentPeriodEnd)() && (() => {
+          var _el$42 = _$createElement("text"), _el$43 = _$createTextNode(`Period end: `);
+          _$insertNode(_el$42, _el$43);
+          _$insert(_el$42, () => subData.period.currentPeriodEnd, null);
+          _$effect((_$p) => _$setProp(_el$42, "fg", theme?.text?.muted, _$p));
+          return _el$42;
+        })())], null);
+        _$insert(_el$, last && (() => {
+          var _el$44 = _$createElement("text"), _el$45 = _$createTextNode(`Updated `);
+          _$insertNode(_el$44, _el$45);
+          _$insert(_el$44, () => new Date(last).toLocaleTimeString(), null);
+          _$effect((_$p) => _$setProp(_el$44, "fg", theme?.text?.faint ?? theme?.text?.muted, _$p));
+          return _el$44;
         })(), null);
         _$effect((_$p) => _$setProp(_el$2, "fg", theme?.text?.base, _$p));
         return _el$;

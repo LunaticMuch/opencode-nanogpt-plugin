@@ -20,51 +20,42 @@ const SUB_URL = 'https://api.nano-gpt.com/api/subscription/v1/usage'
 const BALANCE_URL = 'https://api.nano-gpt.com/api/check-balance'
 const REFRESH_MS = 60_000
 
-function readText(path: string): string | undefined {
-  try {
-    return readFileSync(path, 'utf8')
-  } catch {
-    return undefined
+type UsagePeriod = 'last30Days' | 'monthToDate'
+type UsageModelView = 'byModel' | 'lastDay'
+
+type UsageTotals = {
+  requests?: number
+  netCostUsd?: number
+  grossCostUsd?: number
+  inputTokens?: number
+  outputTokens?: number
+}
+
+type UsageRow = { model: string; requests?: number; netCostUsd?: number }
+
+type UsageResponse = {
+  from?: string
+  to?: string
+  totals?: UsageTotals
+  byModel?: UsageRow[]
+  lastDay?: { byModel?: UsageRow[] }
+}
+
+type Quota = { percentUsed?: number; used?: number; limit?: number; remaining?: number; resetAt?: string }
+
+type SubscriptionResponse = {
+  state?: string
+  active?: {
+    state?: string
+    active?: boolean
+    daily?: Quota
+    weekly?: Quota
+    monthly?: Quota
   }
+  period?: { currentPeriodEnd?: string }
 }
-function loadConfig(): any {
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
-  for (const name of ['opencode.jsonc', 'opencode.json']) {
-    const raw = readText(join(base, 'opencode', name))
-    if (!raw) continue
-    try {
-      return JSON.parse(stripJsonComments(raw))
-    } catch {
-      /* ignore */
-    }
-  }
-  return {}
-}
-function getConfigOption(key: string): any {
-  const env = process.env[`NANOGPT_${key.replace(/([A-Z])/g, '_$1').toUpperCase()}`]
-  if (env != null) return env
-  const cfg = loadConfig()
-  return cfg?.provider?.nanogpt?.options?.[key] ?? cfg?.nanogpt?.[key]
-}
-function getUsagePeriod(): 'last30Days' | 'monthToDate' {
-  return getUsagePeriodFromValue(getConfigOption('usagePeriod'))
-}
-function getUsageModelView(): 'byModel' | 'lastDay' {
-  return getUsageModelViewFromValue(getConfigOption('usageModelView'))
-}
-function buildUsageUrl(): string {
-  return buildUsageUrlUtil(new Date(), getUsagePeriod())
-}
-function topModels(data: any, view: 'byModel' | 'lastDay'): Array<any> {
-  return topModelsUtil(data, view)
-}
-function getApiKey(): string | undefined {
-  if (process.env.NANOGPT_API_KEY) return process.env.NANOGPT_API_KEY
-  const parsed = loadConfig()
-  const key = parsed?.provider?.nanogpt?.options?.apiKey
-  if (typeof key === 'string' && key) return key
-  return undefined
-}
+
+type BalanceResponse = { usd_balance?: number }
 
 type PluginContext = {
   theme?: { text?: { base?: string; muted?: string; error?: string; faint?: string } }
@@ -74,6 +65,59 @@ type PluginContext = {
   }
   data?: { listen?: (cb: (event: { details?: { type?: string } }) => void) => (() => void) | void }
   keymap?: { layer?: (cb: () => unknown) => void }
+}
+
+function readText(path: string): string | undefined {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return undefined
+  }
+}
+
+function loadConfig(): Record<string, unknown> {
+  const base = process.env.XDG_CONFIG_HOME || join(homedir(), '.config')
+  for (const name of ['opencode.jsonc', 'opencode.json']) {
+    const raw = readText(join(base, 'opencode', name))
+    if (!raw) continue
+    try {
+      return JSON.parse(stripJsonComments(raw)) as Record<string, unknown>
+    } catch {
+      /* ignore */
+    }
+  }
+  return {}
+}
+
+function getConfigOption(cfg: Record<string, unknown>, key: string): unknown {
+  const env = process.env[`NANOGPT_${key.replace(/([A-Z])/g, '_$1').toUpperCase()}`]
+  if (env != null) return env
+  const provider = (cfg as any)?.provider?.nanogpt?.options
+  const top = (cfg as any)?.nanogpt
+  return provider?.[key] ?? top?.[key]
+}
+
+function getUsagePeriod(cfg: Record<string, unknown>): UsagePeriod {
+  return getUsagePeriodFromValue(getConfigOption(cfg, 'usagePeriod'))
+}
+
+function getUsageModelView(cfg: Record<string, unknown>): UsageModelView {
+  return getUsageModelViewFromValue(getConfigOption(cfg, 'usageModelView'))
+}
+
+function buildUsageUrl(period: UsagePeriod): string {
+  return buildUsageUrlUtil(new Date(), period)
+}
+
+function topModels(data: UsageResponse | null | undefined, view: UsageModelView): UsageRow[] {
+  return topModelsUtil(data as any, view) as UsageRow[]
+}
+
+function getApiKey(cfg: Record<string, unknown>): string | undefined {
+  if (process.env.NANOGPT_API_KEY) return process.env.NANOGPT_API_KEY
+  const key = (cfg as any)?.provider?.nanogpt?.options?.apiKey
+  if (typeof key === 'string' && key) return key
+  return undefined
 }
 
 export default Plugin.define({
@@ -94,22 +138,35 @@ export default Plugin.define({
     let disposeSolid: (() => void) | undefined
     const root = createRoot((dispose) => {
       disposeSolid = dispose
-      const [apiKey, setApiKey] = createSignal<string | undefined>(getApiKey())
-      const [usage, setUsage] = createSignal<any>(null)
-      const [sub, setSub] = createSignal<any>(null)
-      const [balance, setBalance] = createSignal<any>(null)
+      const initialConfig = loadConfig()
+      const [apiKey, setApiKey] = createSignal<string | undefined>(getApiKey(initialConfig))
+      const [usagePeriod, setUsagePeriod] = createSignal<UsagePeriod>(getUsagePeriod(initialConfig))
+      const [usageModelView, setUsageModelView] = createSignal<UsageModelView>(getUsageModelView(initialConfig))
+      const [usage, setUsage] = createSignal<UsageResponse | null>(null)
+      const [sub, setSub] = createSignal<SubscriptionResponse | null>(null)
+      const [balance, setBalance] = createSignal<BalanceResponse | null>(null)
       const [error, setError] = createSignal<string | null>(null)
       const [_loading, setLoading] = createSignal(true)
       const [lastRefresh, setLastRefresh] = createSignal<number | null>(null)
-      return { apiKey, setApiKey, usage, setUsage, sub, setSub, balance, setBalance, error, setError, _loading, setLoading, lastRefresh, setLastRefresh }
+      return { apiKey, setApiKey, usagePeriod, setUsagePeriod, usageModelView, setUsageModelView, usage, setUsage, sub, setSub, balance, setBalance, error, setError, _loading, setLoading, lastRefresh, setLastRefresh }
     })
     const [apiKey, setApiKey] = [root.apiKey, root.setApiKey] as any
+    const [usagePeriod, setUsagePeriod] = [root.usagePeriod, root.setUsagePeriod] as any
+    const [usageModelView, setUsageModelView] = [root.usageModelView, root.setUsageModelView] as any
     const [usage, setUsage] = [root.usage, root.setUsage] as any
     const [sub, setSub] = [root.sub, root.setSub] as any
     const [balance, setBalance] = [root.balance, root.setBalance] as any
     const [error, setError] = [root.error, root.setError] as any
     const [_loading, setLoading] = [root._loading, root.setLoading] as any
     const [lastRefresh, setLastRefresh] = [root.lastRefresh, root.setLastRefresh] as any
+
+    function syncConfig() {
+      const cfg = loadConfig()
+      if (!apiKey()) setApiKey(getApiKey(cfg))
+      setUsagePeriod(getUsagePeriod(cfg))
+      setUsageModelView(getUsageModelView(cfg))
+      return cfg
+    }
 
     async function fetchJson(url: string, key: string) {
       const controller = new AbortController()
@@ -173,29 +230,31 @@ export default Plugin.define({
       if (refreshInFlight) return
       refreshInFlight = true
       try {
-        if (!apiKey()) setApiKey(getApiKey())
-        if (!apiKey()) {
+        syncConfig()
+        const key = apiKey()
+        if (!key) {
           setError('No NanoGPT API key found')
           setLoading(false)
           return
         }
         setLoading(true)
         setError(null)
-        const key = apiKey()!
+        const period = usagePeriod()
         const [u, s, b] = await Promise.all([
-          fetchJson(buildUsageUrl(), key),
-          fetchSubscription(key),
-          fetchBalance(key),
+          fetchJson(buildUsageUrl(period), key) as Promise<UsageResponse>,
+          fetchSubscription(key) as Promise<SubscriptionResponse | null>,
+          fetchBalance(key) as Promise<BalanceResponse>,
         ])
         setUsage(u)
         setSub(s)
         setBalance(b)
         setLastRefresh(Date.now())
-      } catch (e: any) {
-        setError(String(e?.message ?? e))
+      } catch (e: unknown) {
+        const message = e instanceof Error ? e.message : String(e)
+        setError(message)
         try {
-          context.ui.toast.show({
-            message: 'NanoGPT usage error: ' + String(e?.message ?? e),
+          ctx.ui?.toast?.show?.({
+            message: 'NanoGPT usage error: ' + message,
             variant: 'error',
             duration: 4000,
           })
@@ -210,21 +269,24 @@ export default Plugin.define({
 
     const Panel = () => {
       const usageData = usage()
-      const usagePeriod = getUsagePeriod()
-      const modelView = getUsageModelView()
+      const period = usagePeriod()
+      const modelView = usageModelView()
       const models = usageData ? topModels(usageData, modelView) : []
+      const subData = sub()
+      const balanceData = balance()
+      const last = lastRefresh()
 
       return (
       <box flexDirection="column" padding={0} gap={0}>
         <text fg={theme?.text?.base}>NanoGPT Usage</text>
-        {balance() && <text>Balance: {money(balance().usd_balance)}</text>}
+        {balanceData && <text>Balance: {money(balanceData.usd_balance)}</text>}
         {error() && <text fg={theme?.text?.error ?? '#ff5555'}>{error()}</text>}
         {_loading() && !usageData && !error() && <text fg={theme?.text?.muted}>Loading usage...</text>}
 
         {usageData && (
           <>
             <text fg={theme?.text?.muted}>
-              {usagePeriod === 'monthToDate' ? 'Month to date' : 'Last 30 days'}:{' '}
+              {period === 'monthToDate' ? 'Month to date' : 'Last 30 days'}:{' '}
               {usageData.from} → {usageData.to}
             </text>
             <text>
@@ -239,7 +301,7 @@ export default Plugin.define({
               Models ({modelView === 'lastDay' ? `last day ${usageData.to}` : 'range'}):
             </text>
             <For each={models}>
-              {(r: any) => (
+              {(r: UsageRow) => (
                 <text>
                   - {r.model}: {fmt(r.requests)} req, {money(r.netCostUsd)}
                 </text>
@@ -248,31 +310,31 @@ export default Plugin.define({
           </>
         )}
 
-        {sub() && (
+        {subData && (
           <>
             <text fg={theme?.text?.muted}>Subscription</text>
             <text>
-              State: {sub().state ?? sub().active?.state ?? 'n/a'} Active:{' '}
-              {String(sub().active?.active ?? 'n/a')}
+              State: {subData.state ?? subData.active?.state ?? 'n/a'} Active:{' '}
+              {String(subData.active?.active ?? 'n/a')}
             </text>
-            {sub().active?.daily && (
-              <text>Daily: {bar(sub().active.daily.percentUsed)} {quotaLine(sub().active.daily)}</text>
+            {subData.active?.daily && (
+              <text>Daily: {bar(subData.active.daily.percentUsed)} {quotaLine(subData.active.daily)}</text>
             )}
-            {sub().active?.weekly && (
-              <text>Weekly: {bar(sub().active.weekly.percentUsed)} {quotaLine(sub().active.weekly)}</text>
+            {subData.active?.weekly && (
+              <text>Weekly: {bar(subData.active.weekly.percentUsed)} {quotaLine(subData.active.weekly)}</text>
             )}
-            {sub().active?.monthly && (
-              <text>Monthly: {bar(sub().active.monthly.percentUsed)} {quotaLine(sub().active.monthly)}</text>
+            {subData.active?.monthly && (
+              <text>Monthly: {bar(subData.active.monthly.percentUsed)} {quotaLine(subData.active.monthly)}</text>
             )}
-            {sub().period?.currentPeriodEnd && (
-              <text fg={theme?.text?.muted}>Period end: {sub().period.currentPeriodEnd}</text>
+            {subData.period?.currentPeriodEnd && (
+              <text fg={theme?.text?.muted}>Period end: {subData.period.currentPeriodEnd}</text>
             )}
           </>
         )}
 
-        {lastRefresh() && (
+        {last && (
           <text fg={theme?.text?.faint ?? theme?.text?.muted}>
-            Updated {new Date(lastRefresh()!).toLocaleTimeString()}
+            Updated {new Date(last).toLocaleTimeString()}
           </text>
         )}
       </box>
