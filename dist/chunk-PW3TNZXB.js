@@ -86,6 +86,9 @@ function getUsageModelViewFromValue(v) {
   const s = String(v ?? "byModel").toLowerCase().replace(/[\s_-]/g, "");
   return s === "lastday" ? "lastDay" : "byModel";
 }
+function shouldRefreshOnEvent(type) {
+  return type === "session.execution.succeeded" || type === "session.execution.failed" || type === "session.idle";
+}
 
 // src/tui.tsx
 var SUB_URL = "https://api.nano-gpt.com/api/subscription/v1/usage";
@@ -138,9 +141,10 @@ function getApiKey() {
 var tui_default = Plugin.define({
   id: "opencode-nanogpt-usage-tui",
   setup(context) {
-    const theme = context.theme;
+    const ctx = context;
+    const theme = ctx.theme;
     try {
-      context.ui.toast.show({
+      ctx.ui?.toast?.show?.({
         message: "NanoGPT usage plugin loaded",
         variant: "info",
         duration: 2e3
@@ -275,129 +279,149 @@ var tui_default = Plugin.define({
         refreshInFlight = false;
       }
     }
-    const Panel = () => (() => {
-      var _el$ = _$createElement("box"), _el$2 = _$createElement("text");
-      _$insertNode(_el$, _el$2);
-      _$setProp(_el$, "flexDirection", "column");
-      _$setProp(_el$, "padding", 0);
-      _$setProp(_el$, "gap", 0);
-      _$insertNode(_el$2, _$createTextNode(`NanoGPT Usage`));
-      _$insert(_el$, (() => {
-        var _c$ = _$memo(() => !!balance());
-        return () => _c$() && (() => {
-          var _el$4 = _$createElement("text"), _el$5 = _$createTextNode(`Balance: `);
-          _$insertNode(_el$4, _el$5);
-          _$insert(_el$4, () => money(balance().usd_balance), null);
-          return _el$4;
-        })();
-      })(), null);
-      _$insert(_el$, (() => {
-        var _c$2 = _$memo(() => !!error());
-        return () => _c$2() && (() => {
-          var _el$6 = _$createElement("text");
-          _$insert(_el$6, error);
-          _$effect((_$p) => _$setProp(_el$6, "fg", theme?.text?.error ?? "#ff5555", _$p));
-          return _el$6;
-        })();
-      })(), null);
-      _$insert(_el$, (() => {
-        var _c$3 = _$memo(() => !!usage());
-        return () => _c$3() ? (() => {
-          var _el$7 = _$createElement("box"), _el$8 = _$createElement("text"), _el$9 = _$createTextNode(` \u2192 `), _el$0 = _$createTextNode(` (`), _el$1 = _$createTextNode(` req)`), _el$10 = _$createElement("text"), _el$11 = _$createTextNode(`Net `), _el$12 = _$createTextNode(` / gross `), _el$13 = _$createElement("text"), _el$14 = _$createTextNode(`Tokens `), _el$15 = _$createTextNode(` (in `), _el$16 = _$createTextNode(`, out `), _el$18 = _$createTextNode(`)`);
-          _$insertNode(_el$7, _el$8);
-          _$insertNode(_el$7, _el$10);
-          _$insertNode(_el$7, _el$13);
-          _$setProp(_el$7, "flexDirection", "column");
-          _$insertNode(_el$8, _el$9);
-          _$insertNode(_el$8, _el$0);
-          _$insertNode(_el$8, _el$1);
-          _$insert(_el$8, () => usage().from, _el$9);
-          _$insert(_el$8, () => usage().to, _el$0);
-          _$insert(_el$8, () => usage().totals?.requests ?? 0, _el$1);
-          _$insertNode(_el$10, _el$11);
-          _$insertNode(_el$10, _el$12);
-          _$insert(_el$10, () => money(usage().totals?.netCostUsd), _el$12);
-          _$insert(_el$10, () => money(usage().totals?.costUsd), null);
-          _$insertNode(_el$13, _el$14);
-          _$insertNode(_el$13, _el$15);
-          _$insertNode(_el$13, _el$16);
-          _$insertNode(_el$13, _el$18);
-          _$insert(_el$13, () => fmt(usage().totals?.totalTokens), _el$15);
-          _$insert(_el$13, () => fmt(usage().totals?.inputTokens), _el$16);
-          _$insert(_el$13, () => fmt(usage().totals?.outputTokens), _el$18);
-          _$insert(_el$7, (() => {
-            var _c$6 = _$memo(() => topModels2(usage(), getUsageModelView()).length > 0);
-            return () => _c$6() && (() => {
-              var _el$19 = _$createElement("box"), _el$20 = _$createElement("text");
-              _$insertNode(_el$19, _el$20);
-              _$setProp(_el$19, "flexDirection", "column");
-              _$insertNode(_el$20, _$createTextNode(`Top models:`));
-              _$insert(_el$19, _$createComponent(For, {
-                get each() {
-                  return topModels2(usage(), getUsageModelView());
-                },
-                children: (m) => (() => {
-                  var _el$22 = _$createElement("text"), _el$23 = _$createTextNode(`\u2022 `), _el$24 = _$createTextNode(`: `), _el$25 = _$createTextNode(` `);
-                  _$insertNode(_el$22, _el$23);
-                  _$insertNode(_el$22, _el$24);
-                  _$insertNode(_el$22, _el$25);
-                  _$insert(_el$22, () => m.model, _el$24);
-                  _$insert(_el$22, () => m.requests, _el$25);
-                  _$insert(_el$22, () => money(m.netCostUsd), null);
-                  return _el$22;
-                })()
-              }), null);
-              _$effect((_$p) => _$setProp(_el$20, "fg", theme?.text?.muted, _$p));
-              return _el$19;
-            })();
-          })(), null);
-          _$effect((_$p) => _$setProp(_el$8, "fg", theme?.text?.muted, _$p));
-          return _el$7;
-        })() : null;
-      })(), null);
-      _$insert(_el$, (() => {
-        var _c$4 = _$memo(() => !!sub());
-        return () => _c$4() ? (() => {
-          var _el$26 = _$createElement("box"), _el$27 = _$createElement("text"), _el$28 = _$createTextNode(`Subscription: `), _el$29 = _$createTextNode(` `), _el$30 = _$createElement("text"), _el$31 = _$createTextNode(`Quota: `), _el$32 = _$createElement("text");
-          _$insertNode(_el$26, _el$27);
-          _$insertNode(_el$26, _el$30);
-          _$insertNode(_el$26, _el$32);
-          _$setProp(_el$26, "flexDirection", "column");
-          _$insertNode(_el$27, _el$28);
-          _$insertNode(_el$27, _el$29);
-          _$insert(_el$27, () => sub().state, _el$29);
-          _$insert(_el$27, () => sub().active ? "(active)" : "", null);
-          _$insertNode(_el$30, _el$31);
-          _$insert(_el$30, () => bar(sub().weeklyInputTokens?.percentUsed), null);
-          _$insert(_el$32, () => quotaLine(sub().weeklyInputTokens));
-          _$insert(_el$26, (() => {
-            var _c$7 = _$memo(() => !!sub().period?.currentPeriodEnd);
-            return () => _c$7() && (() => {
-              var _el$33 = _$createElement("text"), _el$34 = _$createTextNode(`Period ends `);
-              _$insertNode(_el$33, _el$34);
-              _$insert(_el$33, () => new Date(sub().period.currentPeriodEnd).toLocaleString(), null);
-              return _el$33;
-            })();
-          })(), null);
-          _$effect((_$p) => _$setProp(_el$27, "fg", theme?.text?.muted, _$p));
-          return _el$26;
-        })() : null;
-      })(), null);
-      _$insert(_el$, (() => {
-        var _c$5 = _$memo(() => !!lastRefresh());
-        return () => _c$5() && (() => {
-          var _el$35 = _$createElement("text"), _el$36 = _$createTextNode(`Updated `);
-          _$insertNode(_el$35, _el$36);
-          _$insert(_el$35, () => new Date(lastRefresh()).toLocaleTimeString(), null);
-          _$effect((_$p) => _$setProp(_el$35, "fg", theme?.text?.faint ?? theme?.text?.muted, _$p));
-          return _el$35;
-        })();
-      })(), null);
-      _$effect((_$p) => _$setProp(_el$2, "fg", theme?.text?.base, _$p));
-      return _el$;
-    })();
+    const Panel = () => {
+      const usageData = usage();
+      const usagePeriod = getUsagePeriod();
+      const modelView = getUsageModelView();
+      const models = usageData ? topModels2(usageData, modelView) : [];
+      return (() => {
+        var _el$ = _$createElement("box"), _el$2 = _$createElement("text");
+        _$insertNode(_el$, _el$2);
+        _$setProp(_el$, "flexDirection", "column");
+        _$setProp(_el$, "padding", 0);
+        _$setProp(_el$, "gap", 0);
+        _$insertNode(_el$2, _$createTextNode(`NanoGPT Usage`));
+        _$insert(_el$, (() => {
+          var _c$ = _$memo(() => !!balance());
+          return () => _c$() && (() => {
+            var _el$4 = _$createElement("text"), _el$5 = _$createTextNode(`Balance: `);
+            _$insertNode(_el$4, _el$5);
+            _$insert(_el$4, () => money(balance().usd_balance), null);
+            return _el$4;
+          })();
+        })(), null);
+        _$insert(_el$, (() => {
+          var _c$2 = _$memo(() => !!error());
+          return () => _c$2() && (() => {
+            var _el$6 = _$createElement("text");
+            _$insert(_el$6, error);
+            _$effect((_$p) => _$setProp(_el$6, "fg", theme?.text?.error ?? "#ff5555", _$p));
+            return _el$6;
+          })();
+        })(), null);
+        _$insert(_el$, (() => {
+          var _c$3 = _$memo(() => !!(_loading() && !usageData && !error()));
+          return () => _c$3() && (() => {
+            var _el$7 = _$createElement("text");
+            _$insertNode(_el$7, _$createTextNode(`Loading usage...`));
+            _$effect((_$p) => _$setProp(_el$7, "fg", theme?.text?.muted, _$p));
+            return _el$7;
+          })();
+        })(), null);
+        _$insert(_el$, usageData && [(() => {
+          var _el$9 = _$createElement("text"), _el$0 = _$createTextNode(`: `), _el$10 = _$createTextNode(` \u2192 `);
+          _$insertNode(_el$9, _el$0);
+          _$insertNode(_el$9, _el$10);
+          _$insert(_el$9, usagePeriod === "monthToDate" ? "Month to date" : "Last 30 days", _el$0);
+          _$insert(_el$9, () => usageData.from, _el$10);
+          _$insert(_el$9, () => usageData.to, null);
+          _$effect((_$p) => _$setProp(_el$9, "fg", theme?.text?.muted, _$p));
+          return _el$9;
+        })(), (() => {
+          var _el$11 = _$createElement("text"), _el$12 = _$createTextNode(`Requests: `), _el$13 = _$createTextNode(` Net: `), _el$14 = _$createTextNode(` Gross: `);
+          _$insertNode(_el$11, _el$12);
+          _$insertNode(_el$11, _el$13);
+          _$insertNode(_el$11, _el$14);
+          _$insert(_el$11, () => fmt(usageData.totals?.requests), _el$13);
+          _$insert(_el$11, () => money(usageData.totals?.netCostUsd), _el$14);
+          _$insert(_el$11, () => money(usageData.totals?.grossCostUsd), null);
+          return _el$11;
+        })(), (() => {
+          var _el$16 = _$createElement("text"), _el$17 = _$createTextNode(`Tokens in: `), _el$18 = _$createTextNode(` out: `);
+          _$insertNode(_el$16, _el$17);
+          _$insertNode(_el$16, _el$18);
+          _$insert(_el$16, () => fmt(usageData.totals?.inputTokens), _el$18);
+          _$insert(_el$16, () => fmt(usageData.totals?.outputTokens), null);
+          return _el$16;
+        })(), (() => {
+          var _el$20 = _$createElement("text"), _el$21 = _$createTextNode(`Models (`), _el$22 = _$createTextNode(`):`);
+          _$insertNode(_el$20, _el$21);
+          _$insertNode(_el$20, _el$22);
+          _$insert(_el$20, () => modelView === "lastDay" ? `last day ${usageData.to}` : "range", _el$22);
+          _$effect((_$p) => _$setProp(_el$20, "fg", theme?.text?.muted, _$p));
+          return _el$20;
+        })(), _$createComponent(For, {
+          each: models,
+          children: (r) => (() => {
+            var _el$23 = _$createElement("text"), _el$24 = _$createTextNode(`- `), _el$25 = _$createTextNode(`: `), _el$26 = _$createTextNode(` req, `);
+            _$insertNode(_el$23, _el$24);
+            _$insertNode(_el$23, _el$25);
+            _$insertNode(_el$23, _el$26);
+            _$insert(_el$23, () => r.model, _el$25);
+            _$insert(_el$23, () => fmt(r.requests), _el$26);
+            _$insert(_el$23, () => money(r.netCostUsd), null);
+            return _el$23;
+          })()
+        })], null);
+        _$insert(_el$, (() => {
+          var _c$4 = _$memo(() => !!sub());
+          return () => _c$4() && [(() => {
+            var _el$27 = _$createElement("text");
+            _$insertNode(_el$27, _$createTextNode(`Subscription`));
+            _$effect((_$p) => _$setProp(_el$27, "fg", theme?.text?.muted, _$p));
+            return _el$27;
+          })(), (() => {
+            var _el$29 = _$createElement("text"), _el$30 = _$createTextNode(`State: `), _el$31 = _$createTextNode(` Active: `);
+            _$insertNode(_el$29, _el$30);
+            _$insertNode(_el$29, _el$31);
+            _$insert(_el$29, () => sub().state ?? sub().active?.state ?? "n/a", _el$31);
+            _$insert(_el$29, () => String(sub().active?.active ?? "n/a"), null);
+            return _el$29;
+          })(), _$memo(() => _$memo(() => !!sub().active?.daily)() && (() => {
+            var _el$33 = _$createElement("text"), _el$34 = _$createTextNode(`Daily: `), _el$35 = _$createTextNode(` `);
+            _$insertNode(_el$33, _el$34);
+            _$insertNode(_el$33, _el$35);
+            _$insert(_el$33, () => bar(sub().active.daily.percentUsed), _el$35);
+            _$insert(_el$33, () => quotaLine(sub().active.daily), null);
+            return _el$33;
+          })()), _$memo(() => _$memo(() => !!sub().active?.weekly)() && (() => {
+            var _el$36 = _$createElement("text"), _el$37 = _$createTextNode(`Weekly: `), _el$38 = _$createTextNode(` `);
+            _$insertNode(_el$36, _el$37);
+            _$insertNode(_el$36, _el$38);
+            _$insert(_el$36, () => bar(sub().active.weekly.percentUsed), _el$38);
+            _$insert(_el$36, () => quotaLine(sub().active.weekly), null);
+            return _el$36;
+          })()), _$memo(() => _$memo(() => !!sub().active?.monthly)() && (() => {
+            var _el$39 = _$createElement("text"), _el$40 = _$createTextNode(`Monthly: `), _el$41 = _$createTextNode(` `);
+            _$insertNode(_el$39, _el$40);
+            _$insertNode(_el$39, _el$41);
+            _$insert(_el$39, () => bar(sub().active.monthly.percentUsed), _el$41);
+            _$insert(_el$39, () => quotaLine(sub().active.monthly), null);
+            return _el$39;
+          })()), _$memo(() => _$memo(() => !!sub().period?.currentPeriodEnd)() && (() => {
+            var _el$42 = _$createElement("text"), _el$43 = _$createTextNode(`Period end: `);
+            _$insertNode(_el$42, _el$43);
+            _$insert(_el$42, () => sub().period.currentPeriodEnd, null);
+            _$effect((_$p) => _$setProp(_el$42, "fg", theme?.text?.muted, _$p));
+            return _el$42;
+          })())];
+        })(), null);
+        _$insert(_el$, (() => {
+          var _c$5 = _$memo(() => !!lastRefresh());
+          return () => _c$5() && (() => {
+            var _el$44 = _$createElement("text"), _el$45 = _$createTextNode(`Updated `);
+            _$insertNode(_el$44, _el$45);
+            _$insert(_el$44, () => new Date(lastRefresh()).toLocaleTimeString(), null);
+            _$effect((_$p) => _$setProp(_el$44, "fg", theme?.text?.faint ?? theme?.text?.muted, _$p));
+            return _el$44;
+          })();
+        })(), null);
+        _$effect((_$p) => _$setProp(_el$2, "fg", theme?.text?.base, _$p));
+        return _el$;
+      })();
+    };
     try {
-      const ui = context?.ui;
+      const ui = ctx.ui;
       if (typeof ui?.slot === "function") {
         ui.slot({
           append: "sidebar.content",
@@ -408,22 +432,22 @@ var tui_default = Plugin.define({
     }
     let stopEvents;
     try {
-      if (context.data?.listen && typeof context.data.listen === "function") {
-        stopEvents = context.data.listen(({
+      if (ctx.data?.listen && typeof ctx.data.listen === "function") {
+        stopEvents = ctx.data.listen(({
           details
         }) => {
-          if (details?.type === "session.execution.succeeded" || details?.type === "session.execution.failed" || details?.type === "session.idle") {
+          if (shouldRefreshOnEvent(details?.type)) {
             void refresh();
           }
-        });
+        }) ?? void 0;
       }
     } catch {
     }
     void refresh();
     const timer = setInterval(() => void refresh(), REFRESH_MS);
     try {
-      if (context.keymap?.layer && typeof context.keymap.layer === "function") {
-        context.keymap.layer(() => ({
+      if (ctx.keymap?.layer && typeof ctx.keymap.layer === "function") {
+        ctx.keymap.layer(() => ({
           mode: "global",
           commands: [{
             id: "nanogpt.usage.refresh",

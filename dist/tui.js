@@ -1,6 +1,6 @@
 import {
   tui_default
-} from "./chunk-YOQOM7XL.js";
+} from "./chunk-PW3TNZXB.js";
 export {
   tui_default as default
 };
